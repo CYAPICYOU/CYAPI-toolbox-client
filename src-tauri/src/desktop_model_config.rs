@@ -128,36 +128,39 @@ pub(crate) fn version(tool: &str) -> Result<String> {
 }
 
 fn supported(tool: &str, v: &str) -> Result<()> {
-    match tool {
-        // The official release is a prerelease; numeric-only comparison would
-        // incorrectly accept older release candidates.
-        "dsh" if v == "0.2.2-rc.1" => Ok(()),
-        "workbuddy" if v == "5.9.3" || v == "5.11.0" => Ok(()),
-        "dsh" | "workbuddy" => {
-            let parts = |value: &str| -> Option<Vec<u64>> {
-                value
-                    .split('-')
-                    .next()?
-                    .split('.')
-                    .map(str::parse)
-                    .collect::<std::result::Result<Vec<_>, _>>()
-                    .ok()
-            };
-            let minimum = if tool == "dsh" { "0.2.2" } else { "5.9.3" };
-            if parts(v)
-                .zip(parts(minimum))
-                .is_some_and(|(actual, min)| actual < min)
-                || (tool == "dsh" && v.starts_with("0.2.2-rc.0"))
-            {
-                Err(format!(
-                    "检测到版本 {v}，客户端版本过低，暂不支持；请更新到已适配版本"
-                ))
-            } else {
-                Err(format!("检测到版本 {v}，该版本尚未适配，暂不支持写入"))
-            }
+    // A prerelease shares the release config schema. The ranges below are the
+    // desktop lines verified against the rows/files this adapter writes; a
+    // newer line needs its own check before a save may touch user config.
+    let numeric = |value: &str| -> Option<(u64, u64, u64)> {
+        // Windows reports four-part versions such as 5.11.7.44923190.
+        let parts: Vec<&str> = value.split('-').next()?.split('.').collect();
+        if parts.len() < 3 || parts[3..].iter().any(|part| part.parse::<u64>().is_err()) {
+            return None;
         }
-        _ => Err("未知工具".into()),
+        Some((
+            parts[0].parse().ok()?,
+            parts[1].parse().ok()?,
+            parts[2].parse().ok()?,
+        ))
+    };
+    let (minimum, maximum) = match tool {
+        "dsh" => ((0, 2, 2), (0, 2, 3)),
+        "workbuddy" => ((5, 9, 3), (5, 11, 7)),
+        _ => return Err("未知工具".into()),
+    };
+    let Some(actual) = numeric(v) else {
+        return Err(format!("检测到版本 {v}，无法识别版本号，暂不支持写入"));
+    };
+    // 0.2.2-rc.0 predates the first verified release candidate of that line.
+    if actual < minimum || (tool == "dsh" && v.starts_with("0.2.2-rc.0")) {
+        return Err(format!(
+            "检测到版本 {v}，客户端版本过低，暂不支持；请更新到已适配版本"
+        ));
     }
+    if actual > maximum {
+        return Err(format!("检测到版本 {v}，该版本尚未适配，暂不支持写入"));
+    }
+    Ok(())
 }
 
 pub(crate) fn check_official_dsh() -> Result<()> {
@@ -791,12 +794,21 @@ mod tests {
         }
     }
     #[test]
-    fn versions_are_exact_and_old_versions_fail() {
+    fn versions_accept_the_verified_lines_and_reject_the_rest() {
         assert!(supported("dsh", "0.2.2-rc.1").is_ok());
+        assert!(supported("dsh", "0.2.2-rc.5").is_ok());
+        assert!(supported("dsh", "0.2.2").is_ok());
+        assert!(supported("dsh", "0.2.3-alpha.3").is_ok());
+        assert!(supported("dsh", "0.2.2-rc.0").is_err());
         assert!(supported("dsh", "0.2.1-rc.5").is_err());
+        assert!(supported("dsh", "0.2.4-alpha.1").is_err());
         assert!(supported("dsh", "2.0.21-next").is_err());
         assert!(supported("workbuddy", "5.9.3").is_ok());
+        assert!(supported("workbuddy", "5.11.0").is_ok());
+        assert!(supported("workbuddy", "5.11.7").is_ok());
+        assert!(supported("workbuddy", "5.11.7.44923190").is_ok());
         assert!(supported("workbuddy", "5.2.5").is_err());
+        assert!(supported("workbuddy", "5.12.0").is_err());
         assert!(supported("workbuddy", "6.0.0").is_err());
     }
     #[test]

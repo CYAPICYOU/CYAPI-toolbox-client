@@ -881,7 +881,13 @@ fn new_entry_layout(snapshot: &Snapshot, workspace: &str) -> Result<OpenCodeLayo
 }
 
 fn is_timeout_defaults(value: &Value) -> bool {
-    value.is_object() && value.get("command").is_none() && value.get("url").is_none()
+    // Do not mistake a legacy server literally named `timeout` for the V2
+    // default-timeout object. Only the documented timeout keys qualify.
+    value.as_object().is_some_and(|object| {
+        object
+            .keys()
+            .all(|key| matches!(key.as_str(), "startup" | "catalog" | "execution"))
+    })
 }
 
 /// The key path that holds the MCP entries of a workspace.

@@ -80,6 +80,35 @@ fn local_skills_move_to_unique_backups_without_deleting_user_files() {
 }
 
 #[test]
+fn flat_and_grouped_local_skills_are_backed_up_without_touching_siblings() {
+    let (root, mut service) = fixture();
+    let base = service.opencode_home().join("skills");
+    fs::create_dir_all(&base).unwrap();
+    let flat = base.join("flat.md");
+    fs::write(&flat, "---\nname: flat\n---\n").unwrap();
+    let grouped = base.join("teams/release");
+    skill(&grouped);
+    let sibling = base.join("teams/keep");
+    skill(&sibling);
+
+    let flat_entry = entry(&service, &flat);
+    assert!(flat_entry.removable);
+    let result = service.dispatch(request(&flat_entry)).unwrap();
+    assert!(Path::new(result["backupPath"].as_str().unwrap()).is_file());
+    assert!(!flat.exists());
+
+    let grouped_entry = entry(&service, &grouped);
+    assert!(grouped_entry.removable);
+    let result = service.dispatch(request(&grouped_entry)).unwrap();
+    assert!(Path::new(result["backupPath"].as_str().unwrap())
+        .join("SKILL.md")
+        .is_file());
+    assert!(!grouped.exists());
+    assert!(sibling.join("SKILL.md").is_file());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn local_removal_rejects_unknown_stale_and_unconfirmed_paths() {
     let (root, mut service) = fixture();
     let path = service.home.join(".codex/skills/local-test");

@@ -6,6 +6,8 @@ import {
   collectionCategories,
   collectionForSkill,
   collectionInstallations,
+  installationProjectPath,
+  installationSourceRoot,
   pathKey,
 } from '../src/features/skills/collections.ts';
 import type { CatalogSkill, InstalledSkill } from '../src/features/skills/collections.ts';
@@ -205,6 +207,33 @@ test('installed suites separate directories and ownership and recognize upstream
   assert.equal(grouped[0].entries[1].managed, false);
   assert.equal(pathKey('C:\\Users\\TEST\\skills\\'), pathKey('c:/users/test/skills'));
   assert.notEqual(pathKey('/Users/Test/skills'), pathKey('/Users/test/skills'));
+});
+
+test('flat, grouped and singular Skill paths keep one suite per agent source root', () => {
+  const reader = entry('nature-reader');
+  const proposal = entry('nature-proposal-writer');
+  const entries = [reader, proposal];
+  const grouped = collectionInstallations(
+    [
+      installed(reader, { path: 'F:/project/.opencode/skills/reader.md', scope: 'project' }),
+      installed(proposal, {
+        path: 'F:/project/.opencode/skills/teams/proposal',
+        scope: 'project',
+      }),
+    ],
+    entries,
+    groupsFor(entries),
+  );
+  assert.equal(grouped.length, 1);
+  assert.ok(grouped[0].kind === 'collection');
+  assert.equal(grouped[0].entries.length, 2);
+  assert.equal(
+    installationSourceRoot('F:/project/.opencode/skills/teams/release'),
+    'F:/project/.opencode/skills',
+  );
+  assert.equal(installationSourceRoot('F:/project/.opencode/skill/flat.md'), 'F:/project/.opencode/skill');
+  assert.equal(installationProjectPath('F:/project/.opencode/skills'), 'F:/project');
+  assert.equal(installationProjectPath('F:/project/team-skills'), '');
 });
 
 test('preview orders shared dependencies, keeps local versions and updates only owned files', async () => {

@@ -219,7 +219,7 @@ fn text_at<'a>(value: &'a Value, keys: &[&str]) -> Option<&'a str> {
         .filter(|value| !value.is_empty())
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Layout {
     Native,
     Legacy,
@@ -279,10 +279,12 @@ fn provider_api(doc: &Value) -> &'static str {
     let package = provider
         .get("package")
         .or_else(|| provider.get("npm"))
-        .and_then(Value::as_str);
-    if package.is_some_and(|value| {
-        value.contains("/responses") || value == RESPONSES_PROVIDER_NPM
-    }) {
+        .and_then(Value::as_str)
+        // V2 prefixes AI SDK packages with `aisdk:`. The package identity is
+        // still the same, so do not misclassify a migrated provider as Chat.
+        .map(|value| value.strip_prefix("aisdk:").unwrap_or(value));
+    if package.is_some_and(|value| value.contains("/responses") || value == RESPONSES_PROVIDER_NPM)
+    {
         "openai-responses"
     } else {
         "openai-completions"
@@ -310,6 +312,51 @@ fn base_url(doc: &Value) -> Option<&str> {
             .or_else(|| text_at(provider, &["options", "baseURL"]))
             .or_else(|| text_at(provider, &["options", "api"]))
     }
+}
+
+/// Local directories added through the `skills` config field. V2 uses an
+/// ordered string array; early V1 files used `skills.paths` / `skills.urls`.
+/// HTTP catalogs are ignored here because their downloaded content is managed
+/// by OpenCode, not by a local source root.
+pub(crate) fn skill_dirs(location: &Location, home: &Path, base: &Path) -> Vec<PathBuf> {
+    let Ok(snapshot) = snapshot(location) else {
+        return vec![];
+    };
+    if snapshot.bytes.is_none() {
+        return vec![];
+    }
+    let Ok(doc) = parse_value(&snapshot) else {
+        return vec![];
+    };
+    let mut entries = Vec::new();
+    match doc.get("skills") {
+        Some(Value::Array(items)) => entries.extend(items.iter().filter_map(Value::as_str)),
+        Some(Value::Object(group)) => {
+            for key in ["paths", "urls"] {
+                if let Some(items) = group.get(key).and_then(Value::as_array) {
+                    entries.extend(items.iter().filter_map(Value::as_str));
+                }
+            }
+        }
+        _ => {}
+    }
+    entries
+        .into_iter()
+        .filter_map(|raw| {
+            let raw = raw.trim();
+            if raw.is_empty() || raw.starts_with("http://") || raw.starts_with("https://") {
+                return None;
+            }
+            let value = PathBuf::from(raw);
+            Some(if let Ok(rest) = value.strip_prefix("~") {
+                home.join(rest)
+            } else if value.is_absolute() {
+                value
+            } else {
+                base.join(value)
+            })
+        })
+        .collect()
 }
 
 fn model_entries(doc: &Value) -> Option<&serde_json::Map<String, Value>> {
@@ -743,17 +790,44 @@ pub fn save(root: &Path, data: &Path, input: &Input) -> Result<Value> {
 ///
 /// OpenCode 2 rejects the legacy `provider` shape: its exported models fail
 /// validation and the whole provider is dropped from the catalog. When the
-/// installed OpenCode is V1, keep writing the legacy layout; otherwise export
-/// the native `providers` layout, migrating an existing legacy entry on save.
-fn save_layout(doc: &Value) -> Layout {
-    if Layout::of(doc) == Layout::Legacy && major_version() == 1 {
-        Layout::Legacy
-    } else {
-        Layout::Native
+/// installed OpenCode is V1, write the legacy layout even for a new file; a
+/// config written by V2 is only preserved when it already has a native CYAPI
+/// entry, because downgrading that entry would leave both shapes behind.
+fn save_layout_for(doc: &Value, major: u32) -> Layout {
+    if doc
+        .get("providers")
+        .and_then(|value| value.get(PROVIDER))
+        .is_some()
+    {
+        return Layout::Native;
+    }
+    match major {
+        1 => Layout::Legacy,
+        2.. => Layout::Native,
+        _ => {
+            // The CLI is not installed in PATH. Preserve the only shape the
+            // file already has instead of guessing across V1 and V2.
+            if doc.get("provider").is_some_and(Value::is_object)
+                && !doc.get("providers").is_some_and(Value::is_object)
+            {
+                Layout::Legacy
+            } else {
+                Layout::Native
+            }
+        }
     }
 }
 
 pub fn save_at(location: &Location, data: &Path, input: &Input) -> Result<Value> {
+    save_at_with_version(location, data, input, major_version())
+}
+
+fn save_at_with_version(
+    location: &Location,
+    data: &Path,
+    input: &Input,
+    major: u32,
+) -> Result<Value> {
     let base_url = validate(input)?;
     let current = snapshot(location)?;
     if revision(&current) != input.revision {
@@ -794,8 +868,11 @@ pub fn save_at(location: &Location, data: &Path, input: &Input) -> Result<Value>
     }
     let mut model_context_changes = input.model_context_changes.clone();
     let read_layout = Layout::of(&doc);
-    let layout = save_layout(&doc);
-    let migrating = layout != read_layout;
+    let layout = save_layout_for(&doc, major);
+    // Only a legacy -> native save is a migration. A fresh V1 file also has a
+    // different read layout (the default), but it must not delete the legacy
+    // provider it just created.
+    let migrating = layout == Layout::Native && read_layout == Layout::Legacy;
 
     if !input.model_reasoning_level_changes.is_empty() && layout != Layout::Native {
         return Err("可选思考等级声明仅支持 OpenCode V2 原生 providers 配置；请先迁移配置，工具箱不会自动改写旧格式".into());
@@ -1168,6 +1245,98 @@ mod tests {
         }
     }
 
+    fn save_v2(root: &Path, data: &Path, input: &Input) -> Result<Value> {
+        save_at_with_version(&Location::Directory(root.into()), data, input, 2)
+    }
+
+    fn save_v1(root: &Path, data: &Path, input: &Input) -> Result<Value> {
+        save_at_with_version(&Location::Directory(root.into()), data, input, 1)
+    }
+
+    #[test]
+    fn layout_follows_the_installed_version_and_preserves_existing_native_cyapi() {
+        assert_eq!(save_layout_for(&json!({}), 1), Layout::Legacy);
+        assert_eq!(save_layout_for(&json!({}), 2), Layout::Native);
+        assert_eq!(save_layout_for(&json!({}), 0), Layout::Native);
+        assert_eq!(
+            save_layout_for(&json!({"provider": {"other": {}}}), 1),
+            Layout::Legacy
+        );
+        assert_eq!(
+            save_layout_for(&json!({"provider": {"other": {}}}), 2),
+            Layout::Native
+        );
+        assert_eq!(
+            save_layout_for(&json!({"provider": {"other": {}}}), 0),
+            Layout::Legacy
+        );
+        assert_eq!(
+            save_layout_for(&json!({"providers": {"cyapi": {}}}), 1),
+            Layout::Native
+        );
+    }
+
+    #[test]
+    fn a_fresh_v1_config_is_written_with_the_legacy_provider_shape() {
+        let (base, root, data) = fixture();
+        let before = view(&root, &data).unwrap();
+        save_v1(&root, &data, &input(&before)).unwrap();
+        let doc = read_doc(&root);
+        assert_eq!(
+            doc["provider"]["cyapi"]["api"],
+            "https://example.invalid/v1"
+        );
+        assert!(doc["provider"]["cyapi"]["options"]["apiKey"].is_string());
+        assert!(doc["provider"]["cyapi"]["models"]["example/model"]["id"].is_string());
+        assert!(doc.get("providers").is_none());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn aisdk_prefix_does_not_change_protocol_detection() {
+        assert_eq!(
+            provider_api(&json!({
+                "providers": {"cyapi": {"package": "aisdk:@ai-sdk/openai"}}
+            })),
+            "openai-responses"
+        );
+        assert_eq!(
+            provider_api(&json!({
+                "providers": {"cyapi": {"package": "aisdk:@ai-sdk/openai-compatible"}}
+            })),
+            "openai-completions"
+        );
+    }
+
+    #[test]
+    fn reads_local_v2_and_v1_skill_sources_but_ignores_http_catalogs() {
+        let (base, root, _) = fixture();
+        fs::write(
+            root.join("opencode.jsonc"),
+            r#"{
+  // keep
+  "skills": ["https://example.invalid/skills/", "./team-skills", "~/shared-skills"]
+}"#,
+        )
+        .unwrap();
+        let home = base.join("home");
+        let project = base.join("project");
+        let dirs = skill_dirs(&Location::Directory(root.clone()), &home, &project);
+        assert_eq!(
+            dirs,
+            vec![project.join("team-skills"), home.join("shared-skills"),]
+        );
+
+        fs::write(
+            root.join("opencode.jsonc"),
+            r#"{"skills":{"paths":["./legacy-skills"],"urls":["https://example.invalid"]}}"#,
+        )
+        .unwrap();
+        let dirs = skill_dirs(&Location::Directory(root), &home, &project);
+        assert_eq!(dirs, vec![project.join("legacy-skills")]);
+        fs::remove_dir_all(base).unwrap();
+    }
+
     #[test]
     fn menu_levels_patch_all_model_aliases_without_rewriting_defaults_or_variants() {
         let (base, root, data) = fixture();
@@ -1512,9 +1681,6 @@ mod tests {
     fn migrates_legacy_provider_to_native_layout_when_opencode_is_v2() {
         // OpenCode 2 rejects the legacy `provider` shape, so a save against
         // V2 migrates it to the native `providers` layout.
-        if major_version() == 1 {
-            return;
-        }
         let (base, root, data) = fixture();
         fs::write(
             root.join("opencode.json"),
@@ -1546,7 +1712,7 @@ mod tests {
         change.model = "gpt-6.1-sol".into();
         change.base_url = "https://api.example.com/v1".into();
         change.api_key.clear();
-        let saved = save(&root, &data, &change).unwrap();
+        let saved = save_v2(&root, &data, &change).unwrap();
         assert_eq!(saved["model"], "gpt-6.1-sol");
         let doc = read_doc(&root);
         assert!(doc.get("provider").is_none() || doc["provider"].get("cyapi").is_none());
@@ -1600,7 +1766,7 @@ mod tests {
             "model-a".into(),
         ]);
         change.reasoning_effort = Some("xhigh".into());
-        let saved = save(&root, &data, &change).unwrap();
+        let saved = save_v2(&root, &data, &change).unwrap();
         assert_eq!(saved["model"], "vendor/model-b");
         assert_eq!(saved["reasoningEffort"], "xhigh");
         let text = fs::read_to_string(root.join("opencode.jsonc")).unwrap();

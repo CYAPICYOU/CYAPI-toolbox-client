@@ -1,3 +1,10 @@
+## v3.0.2
+
+- OpenCode 接入按已安装版本写入对应配置：v1 写旧版 `provider`，v2 写原生 `providers`，已有原生条目不降级；读取时兼容 `aisdk:` 前缀的包名判断。
+- OpenCode 的 Skill 目录现在同时支持单数 `skill`、数组 `skills`、根目录平铺 `.md` 与多层 `SKILL.md`，v2 数组和 v1 `skills.paths` 都能识别，HTTP 目录仍交由 OpenCode 自行管理。
+- 更新 Pi、DeepSeek Harness、WorkBuddy 的版本白名单：Pi 支持到 1.7.x，DeepSeek Harness 支持 0.2.2 与 0.2.3 系列（含 rc/alpha），WorkBuddy 支持 5.9.3 至 5.11.7。此前这些当前版本会被误判为未适配而拒绝写入。
+- 其余为常规修复与测试补充。
+
 ## v3.0.0-preview.2（测试版）
 
 - 本次仍是预览测试版，只发布到 GitHub Releases 供试用验证，不更新官网下载页，也不会成为默认的「最新版本」。

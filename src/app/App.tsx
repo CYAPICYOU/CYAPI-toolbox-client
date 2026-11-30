@@ -95,6 +95,7 @@ import {
   collectionCategories,
   collectionInstallations,
   collectionInstalledEntries,
+  installationProjectPath,
 } from '../features/skills/collections';
 import type { InstalledSkill, SkillCollection } from '../features/skills/collections';
 import type { CollectionLocation } from '../features/skills/collection-install';
@@ -1270,10 +1271,7 @@ export default function App() {
                                     scope: item.entries[0].record.scope,
                                     projectPath:
                                       item.entries[0].record.scope === 'project'
-                                        ? item.root.replace(
-                                            /\/\.(agents|claude|opencode|dsh|pi|workbuddy)\/skills$/i,
-                                            '',
-                                          )
+                                        ? installationProjectPath(item.root)
                                         : '',
                                   },
                                   item.entries,

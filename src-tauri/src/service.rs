@@ -997,12 +997,27 @@ impl Service {
                 visible("opencode", false),
             ),
             root(
+                self.opencode_home().join("skill"),
+                "opencode",
+                "global",
+                visible("opencode", false),
+            ),
+            root(
                 self.home.join(".qwen/skills"),
                 "qwen",
                 "global",
                 visible("qwen", false),
             ),
         ];
+        // V2 accepts local directories through the `skills` config field.
+        // Relative entries resolve from the active project, so a global view
+        // falls back to the home directory when no project is selected.
+        let config_base = project.unwrap_or(&self.home);
+        for path in
+            crate::opencode_config::skill_dirs(&self.opencode_location(), &self.home, config_base)
+        {
+            roots.push(root(path, "opencode", "global", visible("opencode", false)));
+        }
         for target in ["dsh", "pi", "workbuddy"] {
             if let Ok(home) = self.extra_skill_home(target) {
                 roots.push(root(home.join("skills"), target, "global", visible(target, false)));
@@ -1035,12 +1050,14 @@ impl Service {
             ));
         }
         if let Some(directory) = self.config_env("OPENCODE_CONFIG_DIR") {
-            roots.push(root(
-                PathBuf::from(directory).join("skills"),
-                "opencode",
-                "global",
-                visible("opencode", false),
-            ));
+            for folder in ["skills", "skill"] {
+                roots.push(root(
+                    PathBuf::from(directory.clone()).join(folder),
+                    "opencode",
+                    "global",
+                    visible("opencode", false),
+                ));
+            }
         }
         // A preview has one project context. Records in another (possibly
         // parent) repository must not extend discovery past its .git boundary.
@@ -1078,6 +1095,12 @@ impl Service {
                             visible("opencode", false),
                         ),
                         root(
+                            directory.join(".opencode/skill"),
+                            "opencode",
+                            "project",
+                            visible("opencode", false),
+                        ),
+                        root(
                             directory.join(".qwen/skills"),
                             "qwen",
                             "project",
@@ -1091,6 +1114,21 @@ impl Service {
                             visible("workbuddy", false),
                         ),
                     ]);
+                    for location in [
+                        crate::opencode_config::Location::Directory(directory.to_path_buf()),
+                        crate::opencode_config::Location::Directory(directory.join(".opencode")),
+                    ] {
+                        for path in
+                            crate::opencode_config::skill_dirs(&location, &self.home, project)
+                        {
+                            roots.push(root(
+                                path,
+                                "opencode",
+                                "project",
+                                visible("opencode", false),
+                            ));
+                        }
+                    }
                     if let Some(root) = roots.iter_mut().rev().find(|r| r.path == directory.join(".agents/skills")) {
                         root.visible_targets.push("pi".into());
                     }
@@ -1119,7 +1157,7 @@ impl Service {
             .iter()
             .map(|record| Installation {
                 record: record.clone(),
-                exists: Path::new(&record.path).join("SKILL.md").is_file(),
+                exists: crate::installed::exists(Path::new(&record.path)),
                 managed: Self::owns(record),
                 removable: false,
                 removal_blocked_reason: None,
@@ -1167,8 +1205,9 @@ impl Service {
         }
         installed
     }
-    /// Unowned local Skills must be direct children of a currently discovered root.
-    /// Resolve paths for system protection, but never rename a link's target.
+    /// Unowned local Skills must live below a currently discovered root.
+    /// Resolve paths for system protection, but never rename a
+    /// link's target.
     fn removal_blocked_reason(record: &Record, roots: &[SkillRoot]) -> Option<String> {
         let path = Path::new(&record.path);
         let resolved = fs::canonicalize(path).ok();
@@ -1199,22 +1238,17 @@ impl Service {
         // changes later; only unowned local entries need a current discovery root.
         if !Self::owns(record)
             && (!path.is_absolute()
-                || path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .is_none_or(|name| name.starts_with('.'))
                 || !roots.iter().any(|root| {
                     root.target == record.target
                         && root.scope == record.scope
-                        && path.parent().is_some_and(|parent| {
-                            crate::installed::path_key(parent)
-                                == crate::installed::path_key(&root.path)
-                        })
+                        && path != root.path.as_path()
+                        && path.starts_with(&root.path)
+                        && !crate::installed::excluded_below(&root.path, path)
                 }))
         {
             return Some("不在可管理的 Skill 目录中，请手动检查".into());
         }
-        if !path.is_dir() || !path.join("SKILL.md").is_file() {
+        if !crate::installed::exists(path) {
             return Some("Skill 文件已变化，请刷新后检查目录".into());
         }
         None
@@ -4150,6 +4184,60 @@ print(json.dumps({'upstreamDraft': str(draft), 'tracks': len(content['tracks'])}
             .remove(entry["record"]["id"].as_str().unwrap())
             .is_err());
         assert!(shared.join("SKILL.md").is_file());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn opencode_discovers_singular_flat_grouped_and_configured_skill_sources() {
+        let root = env::temp_dir().join(format!("cyapi-opencode-skill-sources-{}", now()));
+        let home = root.join("home");
+        let service = Service::new(root.join("data"), home.clone()).unwrap();
+        let project = root.join("project");
+        fs::create_dir_all(project.join(".git")).unwrap();
+        let global = home.join(".config/opencode/skill/global-singular");
+        let singular = project.join(".opencode/skill/project-singular");
+        let flat = project.join(".opencode/skills/flat.md");
+        let nested = project.join(".opencode/skills/teams/release/SKILL.md");
+        let configured = project.join("team-skills/configured");
+        for path in [&global, &singular, &configured] {
+            fs::create_dir_all(path).unwrap();
+            fs::write(path.join("SKILL.md"), "---\nname: test\n---\n").unwrap();
+        }
+        fs::create_dir_all(project.join(".opencode/skills")).unwrap();
+        fs::write(&flat, "---\nname: flat\n---\n").unwrap();
+        fs::create_dir_all(nested.parent().unwrap()).unwrap();
+        fs::write(&nested, "---\nname: release\n---\n").unwrap();
+        fs::create_dir_all(project.join(".opencode")).unwrap();
+        fs::write(
+            project.join(".opencode/opencode.json"),
+            r#"{"skills":["./team-skills"]}"#,
+        )
+        .unwrap();
+
+        let roots = service.skill_roots(Some(&project));
+        assert!(roots
+            .iter()
+            .any(|entry| entry.path == home.join(".config/opencode/skill")));
+        assert!(roots
+            .iter()
+            .any(|entry| entry.path == project.join(".opencode/skill")));
+        assert!(roots
+            .iter()
+            .any(|entry| entry.path == project.join("team-skills")));
+
+        let installed = service.discover_installations(Some(&project));
+        let paths: Vec<_> = installed
+            .iter()
+            .map(|entry| crate::installed::path_key(Path::new(&entry.record.path)))
+            .collect();
+        for path in [&global, &singular, &flat, &configured] {
+            assert!(
+                paths.contains(&crate::installed::path_key(path)),
+                "missing {}",
+                path.display()
+            );
+        }
+        assert!(paths.contains(&crate::installed::path_key(nested.parent().unwrap())));
         fs::remove_dir_all(root).unwrap();
     }
 

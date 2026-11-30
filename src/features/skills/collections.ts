@@ -5,6 +5,23 @@ export type CatalogSkill = NativeStatus['skills'][number];
 export type InstalledSkill = NativeStatus['installed'][number];
 export type SkillCollection = SkillGroup;
 
+// A flat Markdown Skill and a grouped SKILL.md both live below the same agent
+// source root. Use that root for suite grouping and project-path extraction.
+const skillSource =
+  /^(.*)\/\.(agents|claude|opencode|qwen|dsh|pi|workbuddy|codex)\/(skills|skill)(?:\/.*)?$/i;
+
+export function installationSourceRoot(path: string): string {
+  const normalized = path.replaceAll('\\', '/').replace(/\/+$/, '');
+  const match = normalized.match(skillSource);
+  return match ? `${match[1]}/.${match[2]}/${match[3]}` : normalized.replace(/\/[^/]+\/?$/, '');
+}
+
+/** The project that owns an agent source root, or an empty path when unknown. */
+export function installationProjectPath(sourceRoot: string): string {
+  const normalized = sourceRoot.replaceAll('\\', '/').replace(/\/+$/, '');
+  return normalized.match(skillSource)?.[1] ?? '';
+}
+
 export function collectionForSkill(
   skill: Pick<ServerSkill, 'id'>,
   groups: readonly SkillGroup[] = [],
@@ -128,7 +145,7 @@ export function collectionInstalledEntries(
   scope: NativeRecord['scope'],
   skillPath?: string,
 ): InstalledSkill[] {
-  const root = skillPath?.replaceAll('\\', '/').replace(/\/[^/]+\/?$/, '');
+  const root = skillPath ? installationSourceRoot(skillPath) : undefined;
   const rootKey = root ? pathKey(root) : undefined;
   const match = collectionInstallations(next.installed, next.skills, next.skillGroups).find(
     (item) =>
@@ -165,7 +182,7 @@ export function collectionInstallations(
       result.push({ kind: 'skill', entry });
       continue;
     }
-    const root = entry.record.path.replaceAll('\\', '/').replace(/\/[^/]+\/?$/, '');
+    const root = installationSourceRoot(entry.record.path);
     // A global installation and a different project's installation are separate
     // suites; inherited directories retain their original management target.
     const key = `${collection.id}:${entry.record.target}:${entry.record.scope}:${pathKey(root)}`;
