@@ -265,7 +265,7 @@ async fn open_workflow_editor(
     };
     let route_ip = match route.as_str() {
         "beijing" => Some("101.201.221.190"),
-        "hongkong" => Some("149.104.31.54"),
+        "hongkong" => Some("149.104.31.39"),
         _ => None,
     };
     let scheme = parsed.scheme();

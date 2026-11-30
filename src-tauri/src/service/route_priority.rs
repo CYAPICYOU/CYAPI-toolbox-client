@@ -17,7 +17,7 @@ use super::Result;
 pub(crate) const API_HOST: &str = "api.cyapi.cyou";
 const PROBE_PATH: &str = "/api/cyapi-routes";
 const BEIJING_IP: IpAddr = IpAddr::V4(Ipv4Addr::new(101, 201, 221, 190));
-const HONG_KONG_IP: IpAddr = IpAddr::V4(Ipv4Addr::new(149, 104, 31, 54));
+const HONG_KONG_IP: IpAddr = IpAddr::V4(Ipv4Addr::new(149, 104, 31, 39));
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Route {

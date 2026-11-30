@@ -40,7 +40,7 @@ use tokio::{
 use tokio_rustls::TlsConnector;
 
 const BEIJING_IP: Ipv4Addr = Ipv4Addr::new(101, 201, 221, 190);
-const HONG_KONG_IP: Ipv4Addr = Ipv4Addr::new(149, 104, 31, 54);
+const HONG_KONG_IP: Ipv4Addr = Ipv4Addr::new(149, 104, 31, 39);
 const TUNNEL_PORT: u16 = 443;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_HEADER: usize = 16 * 1024;
