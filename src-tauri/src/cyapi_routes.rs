@@ -107,7 +107,9 @@ fn parse(bytes: &[u8]) -> Result<Manifest> {
     Ok(manifest)
 }
 fn client() -> Result<Client> {
+    // Measure the route itself; a system HTTP proxy would test the proxy path.
     Client::builder()
+        .no_proxy()
         .connect_timeout(Duration::from_secs(2))
         .timeout(Duration::from_secs(4))
         .redirect(Policy::none())
