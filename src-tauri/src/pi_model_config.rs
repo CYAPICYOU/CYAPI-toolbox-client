@@ -104,7 +104,7 @@ fn supported(version: &str) -> bool {
     let parts: Vec<_> = version.split('.').collect();
     parts.len() == 3
         && parts[0] == "1"
-        && matches!(parts[1], "4" | "5" | "6" | "7")
+        && matches!(parts[1], "4" | "5" | "6" | "7" | "8" | "9" | "10")
         && !parts[2].is_empty()
         && parts[2].bytes().all(|b| b.is_ascii_digit())
 }
@@ -153,7 +153,7 @@ fn version_on_path(bins: &[PathBuf]) -> Result<String> {
                     return if supported(v) {
                         Ok(v.to_owned())
                     } else {
-                        Err(format!("检测到 Pi {v}，目前支持官方 Pi 1.4.x 至 1.7.x"))
+                        Err(format!("检测到 Pi {v}，目前支持官方 Pi 1.4.x 至 1.10.x"))
                     };
                 }
             }
@@ -162,7 +162,7 @@ fn version_on_path(bins: &[PathBuf]) -> Result<String> {
         // the active one when an unrelated or unidentifiable launcher shadows it.
         return Err("发现 Pi 启动器，但无法确认其官方安装信息；请检查 PATH 和安装目录".into());
     }
-    Err("未检测到官方 Pi 安装，请安装 Pi 1.4.x 至 1.7.x 并将其加入 PATH".into())
+    Err("未检测到官方 Pi 安装，请安装 Pi 1.4.x 至 1.10.x 并将其加入 PATH".into())
 }
 pub(crate) fn paths(home: &Path) -> Result<Vec<PathBuf>> {
     let dir = std::env::var_os("PI_CODING_AGENT_DIR")
@@ -493,8 +493,11 @@ mod tests {
         assert!(supported("1.5.1"));
         assert!(supported("1.6.7"));
         assert!(supported("1.7.0"));
+        assert!(supported("1.8.0"));
+        assert!(supported("1.9.1"));
+        assert!(supported("1.10.0"));
         assert!(!supported("1.5.0-dev"));
-        assert!(!supported("1.8.0"));
+        assert!(!supported("1.11.0"));
         assert!(!supported("2.0.0"));
         fs::remove_dir_all(root).unwrap();
     }

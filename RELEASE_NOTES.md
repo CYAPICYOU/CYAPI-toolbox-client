@@ -1,3 +1,10 @@
+## v3.0.3
+
+- 适配新版工具：DeepSeek Harness 0.3.x（含 0.3.0-rc）、WorkBuddy 5.12 / 5.13、Pi 1.8 至 1.10 系列现在可以直接写入模型配置，不再提示「该版本尚未适配」。
+- OpenCode V2（`@opencode/cli` 2.x）继续写入原生 `providers`、`mcp.servers` 与 `skills` 数组；V1 仍写旧版 `provider`，已有原生条目不会被降级。
+- 升级依赖：Tauri 2.13、React 19.3、Vite 7.3.8、Prettier 3.10 及 Rust 依赖的常规更新。
+- 其余为常规修复与测试补充。
+
 ## v3.0.2
 
 - OpenCode 接入按已安装版本写入对应配置：v1 写旧版 `provider`，v2 写原生 `providers`，已有原生条目不降级；读取时兼容 `aisdk:` 前缀的包名判断。

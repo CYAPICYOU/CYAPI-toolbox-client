@@ -143,9 +143,14 @@ fn supported(tool: &str, v: &str) -> Result<()> {
             parts[2].parse().ok()?,
         ))
     };
-    let (minimum, maximum) = match tool {
-        "dsh" => ((0, 2, 2), (0, 2, 3)),
-        "workbuddy" => ((5, 9, 3), (5, 11, 7)),
+    // `limit` is exclusive: every line below it keeps the config layout this
+    // adapter writes. A new minor line needs its own check before that bound
+    // moves, because the file shape is what makes a save safe.
+    let (minimum, limit) = match tool {
+        // 0.3 keeps the `llm-pi-ai` provider rows and the desktop profile.
+        "dsh" => ((0, 2, 2), (0, 4, 0)),
+        // 5.12 and 5.13 keep the same `models.json` layout.
+        "workbuddy" => ((5, 9, 3), (5, 14, 0)),
         _ => return Err("未知工具".into()),
     };
     let Some(actual) = numeric(v) else {
@@ -157,7 +162,7 @@ fn supported(tool: &str, v: &str) -> Result<()> {
             "检测到版本 {v}，客户端版本过低，暂不支持；请更新到已适配版本"
         ));
     }
-    if actual > maximum {
+    if actual >= limit {
         return Err(format!("检测到版本 {v}，该版本尚未适配，暂不支持写入"));
     }
     Ok(())
@@ -799,16 +804,22 @@ mod tests {
         assert!(supported("dsh", "0.2.2-rc.5").is_ok());
         assert!(supported("dsh", "0.2.2").is_ok());
         assert!(supported("dsh", "0.2.3-alpha.3").is_ok());
+        assert!(supported("dsh", "0.3.0-rc.4").is_ok());
+        assert!(supported("dsh", "0.3.0").is_ok());
+        assert!(supported("dsh", "0.3.9-rc.1").is_ok());
         assert!(supported("dsh", "0.2.2-rc.0").is_err());
         assert!(supported("dsh", "0.2.1-rc.5").is_err());
-        assert!(supported("dsh", "0.2.4-alpha.1").is_err());
+        assert!(supported("dsh", "0.4.0-alpha.1").is_err());
         assert!(supported("dsh", "2.0.21-next").is_err());
         assert!(supported("workbuddy", "5.9.3").is_ok());
         assert!(supported("workbuddy", "5.11.0").is_ok());
         assert!(supported("workbuddy", "5.11.7").is_ok());
         assert!(supported("workbuddy", "5.11.7.44923190").is_ok());
+        assert!(supported("workbuddy", "5.12.0").is_ok());
+        assert!(supported("workbuddy", "5.13.2").is_ok());
+        assert!(supported("workbuddy", "5.13.2.44923190").is_ok());
         assert!(supported("workbuddy", "5.2.5").is_err());
-        assert!(supported("workbuddy", "5.12.0").is_err());
+        assert!(supported("workbuddy", "5.14.0").is_err());
         assert!(supported("workbuddy", "6.0.0").is_err());
     }
     #[test]
