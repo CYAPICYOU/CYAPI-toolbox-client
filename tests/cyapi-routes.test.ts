@@ -177,6 +177,28 @@ test('validates cached/downloaded public routes without accepting credentials or
   assert.equal(validCyapiManifest(duplicate), false);
 });
 
+test('validates optional route stability and advice text while keeping older manifests valid', () => {
+  assert.equal(validCyapiManifest(manifest()), true);
+  const withInfo = manifest();
+  withInfo.routes[1].info = { stability: '较高，网络偶尔波动', maxBodyMB: 96, advice: '适合综合使用' };
+  assert.equal(validCyapiManifest(withInfo), true);
+  for (const info of [
+    null,
+    [],
+    'text',
+    { stability: 1 },
+    { advice: 'x'.repeat(121) },
+    { stability: 'a\nb' },
+    { maxBodyMB: 0 },
+    { maxBodyMB: 1.5 },
+    { maxBodyMB: '96' },
+  ]) {
+    const value = manifest();
+    (value.routes[1] as unknown as { info: unknown }).info = info;
+    assert.equal(validCyapiManifest(value), false, JSON.stringify(info));
+  }
+});
+
 test('route matching normalizes host casing, default ports and trailing slashes without changing paths or schemes', () => {
   assert.equal(sameRoute('https://EXAMPLE.test:443/v1/', ' https://example.test/v1 '), true);
   assert.equal(sameRoute('http://example.test/v1', 'https://example.test/v1'), false);

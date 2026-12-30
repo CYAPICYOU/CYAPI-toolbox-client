@@ -2,8 +2,18 @@ import { useEffect, useRef, useState } from 'react';
 import { Gauge, LoaderCircle, RefreshCw } from 'lucide-react';
 import { nativeAvailable } from '../lib/api/native';
 import { probeCyapiRoute, sameRoute } from '../lib/api/cyapi';
-import type { CyapiMeasurement, CyapiRoutesView } from '../lib/api/cyapi';
+import type { CyapiMeasurement, CyapiRouteInfo, CyapiRoutesView } from '../lib/api/cyapi';
 import { SettingHelp } from './ModelSettingField';
+
+export function RouteInfoLine({ info }: { info?: CyapiRouteInfo }) {
+  const parts = [
+    info?.stability ? `稳定性：${info.stability}` : null,
+    info?.maxBodyMB ? `请求体上限：${info.maxBodyMB}MB` : null,
+    info?.advice ? `使用建议：${info.advice}` : null,
+  ].filter((part): part is string => Boolean(part));
+  if (!parts.length) return null;
+  return <span className="n-cyapi-route-meta">{parts.join(' · ')}</span>;
+}
 
 interface Props {
   view: CyapiRoutesView;
@@ -143,6 +153,7 @@ export function CyapiRoutes({
                   )}
                 </span>
                 <code>{route.baseUrl}</code>
+                <RouteInfoLine info={route.info} />
               </span>
               <span
                 className={`n-cyapi-latency ${result?.reachable ? 'available' : ''}`}

@@ -3,7 +3,7 @@ import { nativeAvailable, SERVER_URL } from './native';
 import { createCyapiRoutesStore, defaultCyapiRoutes, validCyapiManifest } from '../cyapi-routes';
 import type { CyapiRoutesView } from '../cyapi-routes';
 export { CYAPI_DEFAULT_URL, sameRoute } from '../cyapi-routes';
-export type { CyapiRoute, CyapiManifest, CyapiRoutesView } from '../cyapi-routes';
+export type { CyapiRoute, CyapiRouteInfo, CyapiManifest, CyapiRoutesView } from '../cyapi-routes';
 export interface CyapiMeasurement {
   routeId: string;
   latencyMs: number | null;

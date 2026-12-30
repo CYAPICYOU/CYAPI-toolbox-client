@@ -959,6 +959,13 @@ code {
   font-size: 11px;
   color: #5e6b63;
 }
+.n-cyapi-route-meta {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
 .n-cyapi-latency {
   font-size: 12px;
   color: var(--muted);

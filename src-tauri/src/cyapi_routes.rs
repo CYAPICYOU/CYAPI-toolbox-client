@@ -13,12 +13,24 @@ type Result<T> = std::result::Result<T, String>;
 pub const OFFICIAL_URL: &str = "https://www.cyapi.cyou/v1";
 const MAX_BYTES: u64 = 65_536;
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RouteInfo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stability: Option<String>,
+    #[serde(rename = "maxBodyMB", default, skip_serializing_if = "Option::is_none")]
+    pub max_body_mb: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub advice: Option<String>,
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Route {
     pub id: String,
     pub name: String,
     pub base_url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub info: Option<RouteInfo>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,6 +62,7 @@ fn defaults() -> Manifest {
             id: "official".into(),
             name: "CYAPI 官方线路".into(),
             base_url: OFFICIAL_URL.into(),
+            info: None,
         }],
     }
 }
@@ -87,6 +100,20 @@ fn validate(manifest: &Manifest) -> Result<()> {
             || !urls.insert(url.as_str().trim_end_matches('/').to_string())
         {
             return Err("CYAPI 线路名称或地址无效".into());
+        }
+        if let Some(info) = &route.info {
+            for (value, limit) in [(&info.stability, 80usize), (&info.advice, 120usize)] {
+                if let Some(text) = value {
+                    if text.chars().count() > limit || text.chars().any(char::is_control) {
+                        return Err("CYAPI 线路说明无效".into());
+                    }
+                }
+            }
+            if let Some(limit) = info.max_body_mb {
+                if limit == 0 || limit > 1_000_000 {
+                    return Err("CYAPI 请求体上限无效".into());
+                }
+            }
         }
     }
     if !manifest
@@ -292,6 +319,11 @@ mod tests {
             id: "old-backup".into(),
             name: "Old backup".into(),
             base_url: "https://old.example.invalid/v1".into(),
+            info: Some(RouteInfo {
+                stability: Some("较高，网络偶尔波动".into()),
+                max_body_mb: Some(96),
+                advice: Some("适合综合使用".into()),
+            }),
         });
         store(&data, &manifest).unwrap();
         for _ in 0..2 {
@@ -305,6 +337,10 @@ mod tests {
         store(&data, &manifest).unwrap();
         let cached_bytes = fs::read(data.join("cyapi-routes.json")).unwrap();
         assert_eq!(read_cache(&data).manifest.routes[1].id, "new-backup");
+        let info = read_cache(&data).manifest.routes[1].info.clone().unwrap();
+        assert_eq!(info.stability.as_deref(), Some("较高，网络偶尔波动"));
+        assert_eq!(info.max_body_mb, Some(96));
+        assert_eq!(info.advice.as_deref(), Some("适合综合使用"));
         assert!(!String::from_utf8_lossy(&cached_bytes).contains("old-backup"));
         manifest.routes[0].base_url = "https://invalid.example/v1".into();
         assert!(store(&data, &manifest).is_err());
@@ -335,6 +371,7 @@ mod tests {
             id: "backup".into(),
             name: "test".into(),
             base_url: "https://user:secret@example.test/v1".into(),
+            info: None,
         });
         assert!(validate(&manifest).is_err());
         manifest.routes[1].base_url = format!("{OFFICIAL_URL}/");
@@ -372,6 +409,7 @@ mod tests {
             id: "test".into(),
             name: "test".into(),
             base_url: url,
+            info: None,
         });
         server.join().unwrap();
         assert!(result.reachable && result.latency_ms.is_some());
@@ -404,6 +442,7 @@ mod tests {
                 id: "test".into(),
                 name: "test".into(),
                 base_url: url,
+                info: None,
             });
             server.join().unwrap();
             assert!(!result.reachable && result.latency_ms.is_some());
@@ -448,6 +487,7 @@ mod tests {
             id: "test".into(),
             name: "test".into(),
             base_url: url,
+            info: None,
         });
         server.join().unwrap();
         assert!(result.latency_ms.is_some());
@@ -477,6 +517,7 @@ mod tests {
             id: "test".into(),
             name: "test".into(),
             base_url: url,
+            info: None,
         });
         done.send(()).unwrap();
         server.join().unwrap();

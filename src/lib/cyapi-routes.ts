@@ -1,8 +1,14 @@
 export const CYAPI_DEFAULT_URL = 'https://www.cyapi.cyou/v1';
+export interface CyapiRouteInfo {
+  stability?: string;
+  maxBodyMB?: number;
+  advice?: string;
+}
 export interface CyapiRoute {
   id: string;
   name: string;
   baseUrl: string;
+  info?: CyapiRouteInfo;
 }
 export interface CyapiManifest {
   schema: 1;
@@ -79,6 +85,19 @@ export function validCyapiManifest(value: unknown): value is CyapiManifest {
       urls.add(normalized);
     } catch {
       return false;
+    }
+    if (route.info !== undefined) {
+      if (!route.info || typeof route.info !== 'object' || Array.isArray(route.info)) return false;
+      const info = route.info as Record<string, unknown>;
+      for (const [key, limit] of [['stability', 80], ['advice', 120]] as const) {
+        const value = info[key];
+        if (value === undefined) continue;
+        if (typeof value !== 'string' || value.length > limit || /[\x00-\x1f\x7f]/.test(value))
+          return false;
+      }
+      const maxBodyMB = info.maxBodyMB;
+      if (maxBodyMB !== undefined && (typeof maxBodyMB !== 'number' || !Number.isSafeInteger(maxBodyMB) || maxBodyMB < 1 || maxBodyMB > 1_000_000))
+        return false;
     }
     ids.add(route.id);
   }

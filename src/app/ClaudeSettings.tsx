@@ -13,6 +13,7 @@ import { nativeAvailable, nativeCall } from '../lib/api/native';
 import type { ClaudeConfiguration } from '../lib/api/native';
 import { CYAPI_DEFAULT_URL, sameRoute } from '../lib/api/cyapi';
 import { useCyapiRoutes } from './useCyapiRoutes';
+import { RouteInfoLine } from './CyapiRoutes';
 import { ModelPicker } from './ModelPicker';
 import { ModelReasoningSettings } from './ModelReasoningSettings';
 import { changeModelEffort, claudeModelEffort, selectedEffortChanges } from '../lib/model-settings';
@@ -272,6 +273,7 @@ export function ClaudeSettings() {
                   <code>{baseUrl || anthropicBase(CYAPI_DEFAULT_URL)}</code>
                   {loadingRoutes ? ' · 正在更新线路' : ''}
                 </p>
+                <RouteInfoLine info={selectedRoute?.info} />
                 {routes.message && (
                   <p className="n-config-note" role="status">
                     {routes.message}
