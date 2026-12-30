@@ -21,5 +21,8 @@ if [ "${1:-}" = "build" ]; then
         *' --bundles '*) ;;
         *) set -- "$@" --bundles app,dmg ;;
     esac
+    if [ -n "${CYAPI_MACOS_TARGET:-}" ]; then
+        set -- "$@" --target "${CYAPI_MACOS_TARGET}"
+    fi
 fi
 exec node_modules/.bin/tauri "$@"

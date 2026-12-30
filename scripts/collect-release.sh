@@ -3,7 +3,11 @@
 set -e
 project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 release_root="${project_root}/release"
-native_root="${project_root}/src-tauri/target/release"
+if [ -n "${CYAPI_MACOS_TARGET:-}" ]; then
+    native_root="${project_root}/src-tauri/target/${CYAPI_MACOS_TARGET}/release"
+else
+    native_root="${project_root}/src-tauri/target/release"
+fi
 version=$(node -p "require('${project_root}/package.json').version")
 mkdir -p "${release_root}"
 

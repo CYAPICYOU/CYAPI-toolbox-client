@@ -42,10 +42,13 @@ jobs:
           - os: windows-latest
             asset: windows
             platform: x64
-          # macOS ships a DMG installer per architecture.
-          - os: macos-latest
+          # macOS ships a DMG installer per architecture. The arm64 package is
+          # cross-compiled on an Intel runner because GitHub's arm64 hosted
+          # runners are frequently unavailable during capacity shortages.
+          - os: macos-26-intel
             asset: macos-arm64
             platform: aarch64
+            target: aarch64-apple-darwin
           - os: macos-26-intel
             asset: macos-x64
             platform: x86_64
@@ -111,7 +114,24 @@ jobs:
       # macOS: build with the collect step, then mark the artifacts.
       - name: Build and collect the macOS packages
         if: runner.os == 'macOS'
+        env:
+          CYAPI_MACOS_TARGET: ${{ matrix.target }}
         run: npm run desktop:build:macos
+
+      - name: Verify the macOS binary architecture
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          CYAPI_MACOS_TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          if [ -n "${CYAPI_MACOS_TARGET:-}" ]; then
+            binary="src-tauri/target/${CYAPI_MACOS_TARGET}/release/cyapi-toolbox"
+          else
+            binary="src-tauri/target/release/cyapi-toolbox"
+          fi
+          file "$binary"
+          lipo -archs "$binary" | grep -qx "${{ matrix.platform == 'aarch64' && 'arm64' || 'x86_64' }}"
 
       - name: Mark the macOS artifacts
         if: runner.os == 'macOS'
